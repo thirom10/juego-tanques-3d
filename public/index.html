@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Tanques 3D</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- Lobby -->
+  <div id="lobby" class="panel">
+    <h1>Tanques 3D</h1>
+    <p class="sub">Laberinto, balas que rebotan y hasta 10 amigos.</p>
+    <label>Tu nombre <input id="name" maxlength="16" autocomplete="nickname" placeholder="Ej: Thiago" /></label>
+    <label>Código de sala <input id="room" maxlength="8" placeholder="Vacío = sala nueva" /></label>
+    <button id="join">Jugar</button>
+    <p id="lobby-error" class="error"></p>
+    <div class="help">
+      <b>Teclado:</b> W A S D o flechas para moverte, Espacio para disparar.<br />
+      <b>Gamepad:</b> stick izquierdo y A o gatillo derecho.<br />
+      <b>Celular:</b> joystick a la izquierda y botón de fuego a la derecha.
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <span id="room-label"></span>
+      <button id="copy-link" title="Copiar link para invitar">Copiar link</button>
+      <span id="ping"></span>
+    </div>
+    <ul id="scores"></ul>
+    <div id="banner"></div>
+  </div>
+
+  <!-- Controles táctiles -->
+  <div id="touch" class="hidden">
+    <div id="stick"><div id="knob"></div></div>
+    <div id="fire">FUEGO</div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

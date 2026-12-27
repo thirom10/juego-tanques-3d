@@ -1,0 +1,81 @@
+// Prueba de punta a punta: levanta el servidor y conecta varios jugadores simulados
+// a la misma sala. Manejan y disparan al azar, y revisamos que todo llegue bien.
+import { spawn } from 'node:child_process';
+import { io } from 'socket.io-client';
+import assert from 'node:assert/strict';
+
+const PORT = 3999;
+const N = Number(process.env.BOTS) || 10;
+const SECONDS = Number(process.env.SECONDS) || 25;
+const url = `http://127.0.0.1:${PORT}`;
+
+const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((res) => server.stdout.on('data', (d) => { if (String(d).includes('escuchando')) res(); }));
+
+const stats = { snaps: 0, bytes: 0, booms: 0, rounds: 0, mazes: 0, shots: 0 };
+const bots = [];
+let code = null;
+
+function connect(name, room) {
+  return new Promise((resolve) => {
+    const s = io(url, { transports: ['websocket'], forceNew: true });
+    s.on('connect', () => s.emit('join', { name, room }, (r) => resolve({ s, r })));
+  });
+}
+
+try {
+  // El primero crea la sala, el resto entra con el código
+  const first = await connect('Bot0', '');
+  assert.ok(first.r.ok, 'el primer bot entra');
+  code = first.r.room;
+  bots.push(first.s);
+  for (let i = 1; i < N; i++) {
+    const b = await connect('Bot' + i, code);
+    assert.ok(b.r.ok, `entra Bot${i}`);
+    bots.push(b.s);
+  }
+  if (N >= 10) {
+    const extra = await connect('Sobrante', code);
+    assert.equal(extra.r.ok, false, 'el jugador 11 no entra');
+    console.log('  jugador 11 rechazado:', extra.r.error);
+    extra.s.close();
+  }
+
+  const main = bots[0];
+  let lastRoom = null;
+  main.on('snap', (s) => { stats.snaps++; stats.bytes += JSON.stringify(s).length; });
+  main.on('maze', () => stats.mazes++);
+  main.on('room', (r) => { lastRoom = r; });
+  main.on('evt', (e) => {
+    if (e.type === 'boom') stats.booms++;
+    if (e.type === 'roundEnd') stats.rounds++;
+    if (e.type === 'shot') stats.shots++;
+  });
+
+  const timers = bots.map((s) => setInterval(() => {
+    s.emit('input', { th: Math.random() * 2 - 0.6, tu: Math.random() * 2 - 1, fire: Math.random() < 0.6 });
+  }, 250));
+
+  await new Promise((r) => setTimeout(r, SECONDS * 1000));
+  timers.forEach(clearInterval);
+
+  const total = lastRoom.players.reduce((n, p) => n + p.score, 0);
+  console.log(`  sala ${code}: ${lastRoom.players.length} jugadores, ${stats.rounds} rondas, ${stats.booms} muertes, ${stats.shots} disparos`);
+  console.log(`  estados recibidos: ${stats.snaps} en ${SECONDS}s (${(stats.snaps / SECONDS).toFixed(1)}/s), ${Math.round(stats.bytes / stats.snaps)} bytes promedio`);
+  console.log('  puntajes:', lastRoom.players.map((p) => `${p.name}=${p.score}`).join(' '));
+  assert.equal(lastRoom.players.length, N);
+  assert.ok(stats.snaps / SECONDS > 25, 'llegan ~30 estados por segundo');
+  assert.ok(stats.shots > 0, 'hay disparos');
+  assert.ok(stats.booms > 0, 'hay muertes');
+  assert.ok(stats.rounds > 0, 'termina al menos una ronda');
+  assert.ok(total <= stats.rounds, 'no se reparten más puntos que rondas');
+
+  // Alguien se va a mitad de partida y la sala sigue
+  bots.pop().close();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(lastRoom.players.length, N - 1, 'la sala nota que se fue uno');
+  console.log('bots: OK');
+} finally {
+  bots.forEach((s) => s.close());
+  server.kill();
+}
