@@ -7,9 +7,13 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node test/physics.test.js && node test/scene.smoke.js && node test/client.smoke.js && node test/bots.js"
+    "build:front": "node scripts/build-front.js",
+    "test:rapido": "node test/physics.test.js && node test/powers.test.js && node test/scene.smoke.js",
+    "test": "npm run test:rapido && node test/origenes.test.js && node test/client.smoke.js && node test/bots.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {

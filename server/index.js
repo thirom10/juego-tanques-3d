@@ -13,15 +13,31 @@ const HOST = process.env.HOST || '0.0.0.0';
 
 const app = express();
 const httpServer = createServer(app);
+// ORIGENES: páginas que pueden conectarse a este servidor, separadas por coma.
+// Ej: ORIGENES=https://thirom10.github.io . Vacío = cualquiera puede conectarse.
+// La página que sirve este mismo servidor siempre puede.
+const ORIGENES = (process.env.ORIGENES || '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+function origenPermitido(origin, host) {
+  if (!origin || !ORIGENES.length) return true;
+  try { if (new URL(origin).host === host) return true; } catch { return false; }
+  return ORIGENES.includes(origin);
+}
+
 const io = new Server(httpServer, {
   // Ping más seguido para notar rápido cuando alguien se cae
   pingInterval: 10000,
   pingTimeout: 8000,
+  cors: { origin: ORIGENES.length ? ORIGENES : true },
+  allowRequest: (req, cb) => {
+    const ok = origenPermitido(req.headers.origin, req.headers.host);
+    cb(ok ? null : 'origen no permitido', ok);
+  },
 });
 
 app.use(express.static(path.join(__dirname, '..', 'public')));
 // Three.js servido desde node_modules: no dependemos de un CDN
 app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'build'), { maxAge: '7d' }));
+app.use('/vendor/socket.io', express.static(path.join(__dirname, '..', 'node_modules', 'socket.io', 'client-dist'), { maxAge: '7d' }));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size, players: playerCount() }));
 
 const rooms = new Map(); // código -> Room
@@ -75,7 +91,7 @@ io.on('connection', (socket) => {
     const p = room.addPlayer(socket.id, cleanName(data && data.name));
     ack({ ok: true, id: socket.id, room: code, color: p.color });
     // Al que entra le mandamos el laberinto y la sala aunque ya se hayan enviado
-    socket.emit('maze', { round: room.round, maze: room.maze });
+    socket.emit('maze', { round: room.round, maze: room.mazeForClient() });
     socket.emit('room', room.roomInfo());
     console.log(`[${code}] entra ${p.name} (${room.size} jugadores)`);
   });
@@ -109,4 +125,5 @@ setInterval(() => {
 
 httpServer.listen(PORT, HOST, () => {
   console.log(`Tanques 3D escuchando en http://${HOST}:${PORT}`);
+  console.log(ORIGENES.length ? `Páginas permitidas: ${ORIGENES.join(', ')}` : 'Páginas permitidas: todas (ORIGENES vacío)');
 });

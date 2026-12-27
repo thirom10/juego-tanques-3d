@@ -17,7 +17,16 @@ assert.equal(s.tanks.size, 10);
 for (let f = 0; f < 120; f++) {
   s.updateState(players.map((p, i) => ({ id: p.id, x: 2 + i * 2, y: 4, a: f * 0.05, alive: f < 60 || i % 2 })),
     [{ id: 1, x: 3, y: 3 }, { id: f, x: f * 0.1, y: 5 }], 1 / 60);
-  if (f === 30) { s.explode(4, 4, '#00ff00'); s.recoil(2, 4); }
+  if (f === 30) { s.explode(4, 4, '#00ff00'); s.recoil(2, 4); s.laser([[1, 1], [10, 1], [10, 9]], '#ff3b3b'); s.blast(6, 6, '#ffaa33'); }
+  // Poderes: cajas, minas propias y ajenas, misil, granada, esquirlas, lucecita de poder
+  if (f > 40 && f < 80) {
+    s.updateState(players.map((p, i) => ({ id: p.id, x: 2 + i * 2, y: 4, a: 0, alive: true, pw: (i % 5) + 1, ammo: 2 })),
+      [1, 2, 3, 4].map((k) => ({ id: 100 + k, x: k * 3, y: 6, kind: k, dir: f * 0.1 })), 1 / 60,
+      [{ id: 1, x: 5, y: 5, owner: 'p0', armed: f > 60 }, { id: 2, x: 7, y: 5, owner: 'p1', armed: true }],
+      [1, 2, 3, 4, 5].map((t) => ({ id: 200 + t, x: t * 4, y: 10, type: t })), 'p0');
+    assert.equal(s.itemMeshes.size, 5);
+    assert.equal(s.mineMeshes.size, 2);
+  }
   s.render();
 }
 assert.equal(s.particles.length, 0, 'las explosiones se limpian solas');

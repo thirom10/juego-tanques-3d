@@ -7,6 +7,7 @@
 // y el cliente arma una caja 3D por rectángulo.
 
 export const WALL_T = 0.3; // grosor de pared
+export const DEAD_END_KEEP = 0.1; // chance de dejar un callejón sin salida
 
 export function makeRng(seed) {
   // mulberry32: rápido y suficiente para un juego
@@ -47,8 +48,23 @@ export function generateMaze(cols, rows, cell, seed = Date.now()) {
     stack.push([nr, nc]);
   }
 
-  // Abrir paredes internas extra (~30% de las celdas)
-  const extra = Math.floor(cols * rows * 0.3);
+  // Sacar casi todos los callejones sin salida: una celda con 3 paredes es
+  // una trampa donde te acorralan. Dejamos alguno muy de vez en cuando.
+  const wallsAround = (r, c) => (h[r][c] ? 1 : 0) + (h[r + 1][c] ? 1 : 0) + (v[r][c] ? 1 : 0) + (v[r][c + 1] ? 1 : 0);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (wallsAround(r, c) < 3 || rng() < DEAD_END_KEEP) continue;
+      const opts = [];
+      if (r > 0 && h[r][c]) opts.push(() => { h[r][c] = false; });
+      if (r < rows - 1 && h[r + 1][c]) opts.push(() => { h[r + 1][c] = false; });
+      if (c > 0 && v[r][c]) opts.push(() => { v[r][c] = false; });
+      if (c < cols - 1 && v[r][c + 1]) opts.push(() => { v[r][c + 1] = false; });
+      if (opts.length) opts[Math.floor(rng() * opts.length)]();
+    }
+  }
+
+  // Abrir paredes internas extra (~15% de las celdas) para que haya rodeos
+  const extra = Math.floor(cols * rows * 0.15);
   for (let i = 0; i < extra; i++) {
     if (rng() < 0.5) {
       const r = 1 + Math.floor(rng() * (rows - 1));
@@ -87,7 +103,54 @@ export function generateMaze(cols, rows, cell, seed = Date.now()) {
     }
   }
 
-  return { cols, rows, cell, width: cols * cell, height: rows * cell, walls, seed };
+  // h y v quedan en el laberinto: el misil teledirigido los usa para buscar camino
+  return { cols, rows, cell, width: cols * cell, height: rows * cell, walls, seed, h, v };
+}
+
+// ¿Se puede pasar de la celda (r, c) a la vecina en esa dirección?
+export function canPass(maze, r, c, dr, dc) {
+  const nr = r + dr, nc = c + dc;
+  if (nr < 0 || nc < 0 || nr >= maze.rows || nc >= maze.cols) return false;
+  if (dr === -1) return !maze.h[r][c];
+  if (dr === 1) return !maze.h[r + 1][c];
+  if (dc === -1) return !maze.v[r][c];
+  return !maze.v[r][c + 1];
+}
+
+export function cellOf(maze, x, y) {
+  return [
+    Math.max(0, Math.min(maze.rows - 1, Math.floor(y / maze.cell))),
+    Math.max(0, Math.min(maze.cols - 1, Math.floor(x / maze.cell))),
+  ];
+}
+
+// Distancias en celdas desde (r, c) a todas las demás, recorriendo el laberinto
+export function bfs(maze, r0, c0) {
+  const dist = Array.from({ length: maze.rows }, () => Array(maze.cols).fill(-1));
+  const q = [[r0, c0]];
+  dist[r0][c0] = 0;
+  for (let i = 0; i < q.length; i++) {
+    const [r, c] = q[i];
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      if (!canPass(maze, r, c, dr, dc)) continue;
+      const nr = r + dr, nc = c + dc;
+      if (dist[nr][nc] >= 0) continue;
+      dist[nr][nc] = dist[r][c] + 1;
+      q.push([nr, nc]);
+    }
+  }
+  return dist;
+}
+
+export function deadEnds(maze) {
+  let n = 0;
+  for (let r = 0; r < maze.rows; r++) {
+    for (let c = 0; c < maze.cols; c++) {
+      const w = (maze.h[r][c] ? 1 : 0) + (maze.h[r + 1][c] ? 1 : 0) + (maze.v[r][c] ? 1 : 0) + (maze.v[r][c + 1] ? 1 : 0);
+      if (w >= 3) n++;
+    }
+  }
+  return n;
 }
 
 // Celdas de aparición separadas entre sí lo más posible

@@ -17,16 +17,19 @@ const el = (id) => (els[id] ||= {
 });
 const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => ((t[k] = v), true) });
 const errors = [];
+let usedUrl = null;
 let frames = 0;
 Object.assign(globalThis, {
   window: { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1, addEventListener() {},
+    // Como en GitHub Pages: la página apunta a un servidor de partidas aparte
+    TANQUES_CONFIG: { servidor: `http://127.0.0.1:${PORT}` },
     __testRenderer: { setPixelRatio() {}, setSize() {}, render() { frames++; }, shadowMap: {} } },
   document: { getElementById: el, createElement: (t) => (t === 'canvas' ? { getContext: () => ctx } : el('x' + Math.random())) },
   location: { search: '', origin: 'http://test' },
   history: { replaceState() {} },
   localStorage: { getItem: () => null, setItem() {} },
   requestAnimationFrame: (fn) => setTimeout(() => { try { fn(); } catch (e) { errors.push(e); } }, 16),
-  io: (opts) => io(`http://127.0.0.1:${PORT}`, { ...opts, forceNew: true }),
+  io: (u, opts) => { usedUrl = u; return io(u, { ...opts, forceNew: true }); },
 });
 Object.defineProperty(globalThis, 'navigator', { value: { maxTouchPoints: 0, getGamepads: () => [] }, configurable: true });
 
@@ -38,6 +41,7 @@ try {
   el('join').listeners.click[0]();
   await new Promise((r) => setTimeout(r, 500));
   assert.ok(T.myId, 'el cliente entró a una sala');
+  assert.equal(usedUrl, `http://127.0.0.1:${PORT}`, 'usa el servidor de config.js');
   const code = T.room.code;
   // Un rival entra con el código y dispara
   const rival = io(`http://127.0.0.1:${PORT}`, { transports: ['websocket'], forceNew: true });

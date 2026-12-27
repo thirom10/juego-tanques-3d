@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <title>Tanques 3D</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="style.css" />
   <script type="importmap">
-    { "imports": { "three": "/vendor/three/three.module.js" } }
+    { "imports": { "three": "./vendor/three/three.module.js" } }
   </script>
 </head>
 <body>
@@ -23,7 +23,9 @@
     <div class="help">
       <b>Teclado:</b> W A S D o flechas para moverte, Espacio para disparar.<br />
       <b>Gamepad:</b> stick izquierdo y A o gatillo derecho.<br />
-      <b>Celular:</b> joystick a la izquierda y botón de fuego a la derecha.
+      <b>Celular:</b> joystick a la izquierda y botón de fuego a la derecha.<br />
+      <b>Poderes:</b> pasá por arriba de una caja. L láser, T teledirigido, A ametralladora,
+      G granada (apretá de nuevo para que estalle), M minas. Uno a la vez y por poco tiempo.
     </div>
   </div>
 
@@ -36,6 +38,7 @@
     </div>
     <ul id="scores"></ul>
     <div id="banner"></div>
+    <div id="power" class="hidden"></div>
   </div>
 
   <!-- Controles táctiles -->
@@ -44,7 +47,8 @@
     <div id="fire">FUEGO</div>
   </div>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="/js/main.js"></script>
+  <script src="config.js"></script>
+  <script src="vendor/socket.io/socket.io.min.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

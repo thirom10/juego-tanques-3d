@@ -1,137 +1,116 @@
 # Tanques 3D
 
 Juego de tanques multijugador para el navegador. Laberinto que cambia en cada ronda,
-balas que rebotan en las paredes (también te pueden matar a vos), hasta 10 jugadores
-por sala, cada uno desde su compu o celular.
+balas que rebotan en las paredes (también te pueden matar a vos), poderes que aparecen
+por el mapa y hasta 10 jugadores por sala, cada uno desde su compu o celular.
 
-- **Servidor:** Node.js + Express + Socket.IO. Es la autoridad: calcula movimiento,
-  rebotes, impactos y rondas a 60 pasos por segundo y manda el estado 30 veces por segundo.
-- **Cliente:** Three.js. Tanques low-poly armados con primitivas, sombras, explosiones.
-  Interpola el estado para que se vea suave aunque haya algo de lag.
+- **Servidor (back):** Node.js + Express + Socket.IO. Es la autoridad: calcula movimiento,
+  rebotes, impactos, poderes y rondas a 60 pasos por segundo y manda el estado 30 veces por segundo.
+- **Cliente (front):** Three.js, sin build. Tanques low-poly, sombras, explosiones, láser.
+  Puede servirlo el mismo servidor o GitHub Pages.
 - **Controles:** teclado, gamepad y táctil.
 
 ## Cómo se juega
 
-| | Moverse | Disparar |
+| | Moverse | Disparar / usar poder |
 |---|---|---|
 | Teclado | W A S D o flechas | Espacio (o Enter) |
 | Gamepad | Stick izquierdo o cruceta | A o gatillo derecho |
 | Celular | Joystick abajo a la izquierda | Botón FUEGO |
 
-Cada jugador tiene hasta 5 balas en el aire. Cuando queda un solo tanque vivo, se lleva
-el punto y arranca otra ronda con un laberinto nuevo. Si entrás a mitad de una ronda,
-jugás desde la siguiente.
+Cada jugador tiene hasta 5 balas normales en el aire, y cada bala dura 5 segundos.
+Cuando queda un solo tanque vivo, se lleva el punto y arranca otra ronda con un laberinto
+nuevo. Si entrás a mitad de una ronda, jugás desde la siguiente.
 
-## Subir el código a GitHub
+### Poderes
 
-La carpeta ya trae un commit hecho. Creá un repo privado vacío llamado `tanques-3d`
-en https://github.com/new (sin README ni .gitignore) y desde la carpeta:
+Aparecen cajas con una letra en lugares al azar del laberinto, la primera a los pocos
+segundos de cada ronda y después una cada 3 a 6 segundos. Hay como máximo 2 cajas a la
+vez con 2 a 3 jugadores, 3 con 4 a 6 y 4 con 7 o más. Pasás por arriba y la agarrás.
 
-```powershell
-git remote add origin git@github.com:TU_USUARIO/tanques-3d.git
-git push -u origin main
-```
+- Llevás **un solo poder a la vez**: mientras lo tenés, no agarrás otra caja.
+- Mientras lo llevás, el botón de disparo usa el poder en vez del cañón normal.
+- Lo perdés si se te acaban los usos, si te matan, cuando termina la ronda o si pasan
+  **20 segundos** sin usarlo.
+
+| Caja | Poder | Límite | Cómo funciona |
+|---|---|---|---|
+| L | Láser | 1 tiro | Rayo instantáneo que rebota hasta 8 veces (70 unidades de largo). Después del primer rebote te puede pegar a vos. |
+| T | Teledirigido | 1 misil | Misil que a los 0,4 s empieza a perseguir al rival más cercano siguiendo los pasillos. Dura 12 s. No te pega a vos el primer 1,2 s. |
+| A | Ametralladora | 25 balas | Ráfaga mientras mantenés apretado. Balas chicas que duran 2,2 s. |
+| G | Granada | 1 granada | La tirás y volvés a apretar para que estalle en 18 esquirlas. Si no, estalla sola a los 3,5 s. |
+| M | Minas | 3 minas | Las dejás atrás del tanque. Se arman en 1,2 s y explotan si pasa cualquiera, vos incluido. Los demás casi no las ven una vez armadas. |
+
+Arriba de la torreta del que lleva un poder se ve una luz con el color del poder.
+
+### Tamaño del laberinto
+
+Crece con la cantidad de jugadores: 2 jugadores 9x7 celdas, 4 jugadores 11x8,
+6 jugadores 13x9, 8 jugadores 15x10, 10 jugadores 17x11. Casi no tiene callejones sin
+salida (menos del 1% de las celdas en las pruebas), así que casi siempre hay por dónde
+escaparse, y todas las celdas están conectadas.
+
+Todos los números se cambian en `server/game.js` (`CONFIG`) y `server/powers.js` (`P`).
 
 ## Probarlo en tu compu (Windows)
 
 ```powershell
-git clone <url-del-repo> tanques-3d
-cd tanques-3d
 npm install
 npm start
 ```
 
-Abrí http://localhost:3000. Para simular varios jugadores, abrí otra pestaña con el
-mismo link de sala (botón **Copiar link**).
+Abrí http://localhost:3000. Así el mismo servidor sirve el front y el back, no hace falta
+configurar nada. Para simular varios jugadores, abrí otra pestaña con el mismo link de
+sala (botón **Copiar link**).
 
-## Subirlo a tu VPS
+## Front en GitHub Pages y back en el VPS
 
-Necesitás Node.js 18 o más nuevo en el VPS.
+```
+Navegador ──► https://TU_USUARIO.github.io/juego-tanques-3d/   (front, GitHub Pages)
+    │
+    └──► wss://tanques.TU_DOMINIO   (back: Node en tu VPS, detrás de Caddy o nginx con HTTPS)
+```
 
-### 1. Instalar Node (si no lo tenés)
+GitHub Pages es https, así que el servidor del VPS también tiene que tener https.
+Si no, el navegador bloquea la conexión.
+
+### 1. El back en el VPS
 
 ```bash
 ssh thiago@TU_VPS
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt-get install -y nodejs
-node -v
-```
-
-### 2. Bajar el código
-
-El repo es privado, así que en el VPS necesitás acceso a GitHub (una clave SSH
-agregada a tu cuenta, o `gh auth login`):
-
-```bash
 cd /home/thiago
-git clone git@github.com:TU_USUARIO/tanques-3d.git
-cd tanques-3d
+git clone git@github.com:TU_USUARIO/juego-tanques-3d.git
+cd juego-tanques-3d
 npm install --omit=dev
 ```
 
-Si preferís no configurar GitHub en el VPS, desde tu Windows podés copiar la carpeta
-sin `node_modules` con `scp -r` y correr `npm install --omit=dev` allá.
-
-### 3. Probar que arranca
-
-```bash
-PORT=3000 node server/index.js
-# Tiene que decir: Tanques 3D escuchando en http://0.0.0.0:3000
-# Ctrl+C para cortar
-```
-
-### 4. Dejarlo corriendo con pm2
+Editá `ecosystem.config.cjs` y poné en `ORIGENES` la dirección de tu página de Pages
+(sin la parte del repo, solo `https://TU_USUARIO.github.io`). Así solo tu página puede
+conectarse. Después:
 
 ```bash
 sudo npm install -g pm2
 pm2 start ecosystem.config.cjs
 pm2 save
-pm2 startup        # te imprime un comando con sudo: copialo y corrélo para que arranque solo al reiniciar
-pm2 logs tanques-3d
+pm2 startup        # te imprime un comando con sudo: corrélo para que arranque solo al reiniciar
 ```
 
-Para cambiar el puerto, editá `PORT` en `ecosystem.config.cjs` y corré `pm2 restart tanques-3d`.
+Para tener https, poné un dominio apuntando al VPS (sirve un subdominio de duckdns, como
+en se-pudrio-todo) y un proxy delante del puerto 3000.
 
-### 5. Abrir el puerto
+Con **Caddy** (saca el certificado solo):
 
-```bash
-sudo ufw allow 3000/tcp
+```
+tanques.TU_DOMINIO {
+  reverse_proxy 127.0.0.1:3000
+}
 ```
 
-Si tu proveedor tiene un firewall propio en el panel web (pasa en casi todos), abrí ahí
-también el puerto 3000 TCP de entrada.
-
-### 6. Revisar
-
-Desde tu compu: `http://IP_DEL_VPS:3000/health` tiene que mostrar `{"ok":true,...}`.
-
-## Cómo entran tus amigos
-
-1. Entrá a `http://IP_DEL_VPS:3000`, poné tu nombre y tocá **Jugar** (deja el código vacío
-   para crear una sala).
-2. Tocá **Copiar link** arriba a la izquierda y mandalo por WhatsApp. El link es tipo
-   `http://IP_DEL_VPS:3000/?sala=ABCD`.
-3. Cada uno abre el link, pone su nombre y entra. Máximo 10 por sala.
-
-## Actualizar
-
-```bash
-cd /home/thiago/tanques-3d
-git pull
-npm install --omit=dev
-pm2 restart tanques-3d
-```
-
-## Opcional: dominio con HTTPS
-
-Con `http://IP:3000` el juego anda, pero los navegadores solo dejan usar el **gamepad**
-y el botón de copiar link en páginas seguras (HTTPS o localhost). Por http, el botón
-de copiar te muestra el link para copiarlo a mano. Si querés gamepad online, poné un
-dominio apuntando al VPS y un proxy con nginx + certbot:
+Con **nginx** + certbot:
 
 ```nginx
 server {
-  server_name tanques.tudominio.com;
+  server_name tanques.TU_DOMINIO;
   location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
@@ -142,35 +121,89 @@ server {
 }
 ```
 
-Después `sudo certbot --nginx -d tanques.tudominio.com`.
+y `sudo certbot --nginx -d tanques.TU_DOMINIO`.
+
+Abrí los puertos 80 y 443 (`sudo ufw allow 80,443/tcp` y en el firewall del panel de tu
+proveedor). El 3000 puede quedar cerrado hacia afuera. Revisá que
+`https://tanques.TU_DOMINIO/health` muestre `{"ok":true,...}`.
+
+### 2. El front en GitHub Pages
+
+El repo trae `.github/workflows/pages.yml`, que en cada push a `main` corre las pruebas
+rápidas, arma `dist/` y lo publica.
+
+1. En el repo: **Settings > Secrets and variables > Actions > Variables > New repository
+   variable**. Nombre `SERVIDOR_ONLINE`, valor `https://tanques.TU_DOMINIO` (la dirección
+   del paso 1, sin barra al final).
+2. **Settings > Pages > Build and deployment > Source:** elegí **GitHub Actions**.
+3. Hacé un push a `main` (o corré el workflow a mano desde **Actions**).
+
+GitHub Pages en un repo **privado** necesita GitHub Pro, Team o Enterprise. Con la
+cuenta gratis, el repo tiene que ser público para usar Pages.
+
+Para probar el build en tu compu:
+
+```powershell
+$env:SERVIDOR_ONLINE="https://tanques.TU_DOMINIO"; npm run build:front
+```
+
+### 3. Cómo entran tus amigos
+
+1. Entrá a tu página de Pages, poné tu nombre y tocá **Jugar** (código vacío = sala nueva).
+2. Tocá **Copiar link** y mandalo. El link es tipo
+   `https://TU_USUARIO.github.io/juego-tanques-3d/?sala=ABCD`.
+3. Cada uno abre el link, pone su nombre y entra. Máximo 10 por sala.
+
+Con https también anda el gamepad (los navegadores no lo dejan usar en páginas http).
+
+### Sin Pages
+
+Si preferís todo en el VPS, no hace falta Pages: el servidor también sirve el front.
+Con el proxy de arriba, tus amigos entran directo a `https://tanques.TU_DOMINIO`.
+Dejá `ORIGENES` vacío o con esa misma dirección.
+
+## Actualizar el VPS
+
+```bash
+cd /home/thiago/juego-tanques-3d
+git pull
+npm install --omit=dev
+pm2 restart tanques-3d
+```
 
 ## Pruebas
 
 ```bash
-npm install
-npm test
+npm test          # todas (levantan servidores de prueba en puertos 3996 a 3999)
+npm run test:rapido
 ```
 
 - `test/physics.test.js`: rebotes, que nada atraviese paredes en 40 laberintos, puntaje por ronda.
-- `test/scene.smoke.js`: arma la escena 3D en Node con un renderer falso.
-- `test/client.smoke.js`: corre el cliente real contra el servidor con un DOM falso y un rival.
-- `test/bots.js`: 10 jugadores simulados en una sala durante 25 segundos, más un 11.º que tiene que quedar afuera.
+- `test/powers.test.js`: cada poder con su límite, vencimiento a los 20 s, cajas con tope,
+  misil que llega por los pasillos, tamaño del laberinto y callejones sin salida.
+- `test/origenes.test.js`: con `ORIGENES` puesto, otras páginas no se pueden conectar.
+- `test/scene.smoke.js`: arma la escena 3D en Node con un renderer falso, poderes incluidos.
+- `test/client.smoke.js`: corre el cliente real contra el servidor, con la dirección de `config.js`.
+- `test/bots.js`: 10 jugadores simulados en una sala, más un 11.º que tiene que quedar afuera.
 
 ## Estructura
 
 ```
-server/index.js   servidor HTTP + Socket.IO, salas
-server/game.js    física, balas, rondas (una instancia por sala)
-server/maze.js    generador de laberintos
-public/index.html lobby y HUD
-public/js/main.js red, interpolación, HUD
-public/js/scene.js escena Three.js: laberinto, tanques, efectos
-public/js/input.js teclado, gamepad y táctil
+server/index.js        servidor HTTP + Socket.IO, salas, ORIGENES
+server/game.js         física, balas, poderes en juego, rondas (una instancia por sala)
+server/powers.js       definición y límites de cada poder, láser
+server/maze.js         generador de laberintos y búsqueda de caminos
+public/index.html      lobby y HUD
+public/config.js       dirección del servidor de partidas (vacío = mismo dominio)
+public/js/main.js      red, interpolación, HUD
+public/js/scene.js     escena Three.js: laberinto, tanques, poderes, efectos
+public/js/input.js     teclado, gamepad y táctil
+scripts/build-front.js arma dist/ para GitHub Pages
+.github/workflows/pages.yml  publica dist/ en Pages
 ```
 
 ## Ideas para después
 
-- Power-ups (rayo, ametralladora, minas) que aparecen en el laberinto.
 - Predicción local del propio tanque para que se sienta más rápido con mucho lag.
 - Elegir color y forma del tanque.
 - Sonidos.

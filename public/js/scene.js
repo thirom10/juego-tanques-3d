@@ -3,6 +3,10 @@
 
 import * as THREE from 'three';
 
+// Colores de cada poder (mismo número que manda el servidor)
+export const POWER_COLORS = { 1: '#ff3b3b', 2: '#ff9f1a', 3: '#ffe14d', 4: '#59d65c', 5: '#b06bff' };
+const POWER_LETTERS = { 1: 'L', 2: 'T', 3: 'A', 4: 'G', 5: 'M' };
+
 export class GameScene {
   constructor(canvas, opts = {}) {
     this.renderer = opts.renderer || new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -107,6 +111,11 @@ export class GameScene {
 
     for (const m of this.bullets.values()) this.scene.remove(m);
     this.bullets.clear();
+    for (const map of [this.mineMeshes, this.itemMeshes]) {
+      if (!map) continue;
+      for (const m of map.values()) this.scene.remove(m);
+      map.clear();
+    }
     this.fitCamera();
   }
 
@@ -186,8 +195,10 @@ export class GameScene {
     }
   }
 
-  // tanks: [{id, x, y, a, alive}], bullets: [{id, x, y}]
-  updateState(tanks, bullets, dt) {
+  // tanks: [{id, x, y, a, alive, pw}], bullets: [{id, x, y, kind, dir}],
+  // mines: [{id, x, y, owner, armed}], items: [{id, x, y, type}]
+  updateState(tanks, bullets, dt, mines = [], items = [], myId = null) {
+    this.clock = (this.clock || 0) + dt;
     for (const s of tanks) {
       const t = this.tanks.get(s.id);
       if (!t) continue;
@@ -200,23 +211,138 @@ export class GameScene {
         t.recoil = Math.max(0, t.recoil - dt * 5);
         t.turret.position.x = -t.recoil * 0.15;
       }
+      // Lucecita arriba de la torreta con el color del poder que lleva
+      if (s.pw) {
+        if (!t.orb) {
+          t.orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshStandardMaterial({ emissiveIntensity: 1.4 }));
+          t.orb.position.set(-0.05, 1.05, 0);
+          t.group.add(t.orb);
+        }
+        const c = POWER_COLORS[s.pw] || '#ffffff';
+        t.orb.material.color.set(c); t.orb.material.emissive.set(c);
+        t.orb.visible = true;
+        t.orb.position.y = 1.0 + Math.sin(this.clock * 6) * 0.06;
+      } else if (t.orb) t.orb.visible = false;
     }
+
+    // Balas, misiles, granadas y esquirlas
     const seen = new Set();
     for (const b of bullets) {
       seen.add(b.id);
       let m = this.bullets.get(b.id);
       if (!m) {
-        m = new THREE.Mesh(this.bulletGeo, this.bulletMat);
-        m.castShadow = true;
+        m = this.makeProjectile(b.kind || 0);
         this.scene.add(m);
         this.bullets.set(b.id, m);
       }
-      m.position.set(b.x, 0.5, b.y);
+      m.position.set(b.x, b.kind === 2 ? 0.55 : 0.5, b.y);
+      if (b.kind === 2) m.rotation.y = -b.dir;
     }
     for (const [id, m] of this.bullets) {
       if (!seen.has(id)) { this.scene.remove(m); this.bullets.delete(id); }
     }
+
+    // Minas: las tuyas se ven siempre; las de los demás casi no se ven una vez armadas
+    this.mineMeshes ||= new Map();
+    const seenM = new Set();
+    for (const mi of mines) {
+      seenM.add(mi.id);
+      let m = this.mineMeshes.get(mi.id);
+      if (!m) {
+        m = new THREE.Group();
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.1, 12),
+          new THREE.MeshStandardMaterial({ color: '#2b2f33', roughness: 0.6, transparent: true }));
+        disc.position.y = 0.05;
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6),
+          new THREE.MeshStandardMaterial({ color: '#ff2a2a', emissive: '#ff2a2a', emissiveIntensity: 1.5, transparent: true }));
+        led.position.y = 0.13;
+        m.add(disc, led);
+        m.userData = { disc, led };
+        this.scene.add(m);
+        this.mineMeshes.set(mi.id, m);
+      }
+      m.position.set(mi.x, 0, mi.y);
+      const mine = mi.owner === myId;
+      const op = !mi.armed ? 0.9 : mine ? 0.8 : 0.1;
+      m.userData.disc.material.opacity = op;
+      m.userData.led.material.opacity = mi.armed ? (mine ? 0.9 : 0.08) : (Math.sin(this.clock * 14) > 0 ? 1 : 0.2);
+    }
+    for (const [id, m] of this.mineMeshes) {
+      if (!seenM.has(id)) { this.scene.remove(m); this.mineMeshes.delete(id); }
+    }
+
+    // Cajas de poder: giran y flotan
+    this.itemMeshes ||= new Map();
+    const seenI = new Set();
+    for (const it of items) {
+      seenI.add(it.id);
+      let m = this.itemMeshes.get(it.id);
+      if (!m) {
+        m = makeItem(it.type);
+        this.scene.add(m);
+        this.itemMeshes.set(it.id, m);
+      }
+      m.position.set(it.x, 0.55 + Math.sin(this.clock * 3 + it.id) * 0.1, it.y);
+      m.rotation.y += dt * 1.5;
+    }
+    for (const [id, m] of this.itemMeshes) {
+      if (!seenI.has(id)) { this.scene.remove(m); this.itemMeshes.delete(id); }
+    }
+
     this.updateParticles(dt);
+  }
+
+  makeProjectile(kind) {
+    if (kind === 1) return new THREE.Mesh(this.mgGeo ||= new THREE.SphereGeometry(0.08, 8, 6),
+      this.mgMat ||= new THREE.MeshStandardMaterial({ color: '#ffe14d', emissive: '#a88a00', emissiveIntensity: 0.8 }));
+    if (kind === 2) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.45, 8), new THREE.MeshStandardMaterial({ color: '#e8e8e8', metalness: 0.3 }));
+      body.rotation.z = -Math.PI / 2;
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 8), new THREE.MeshStandardMaterial({ color: '#ff9f1a', emissive: '#ff5a00', emissiveIntensity: 0.6 }));
+      nose.rotation.z = -Math.PI / 2;
+      nose.position.x = 0.33;
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.25, 8), new THREE.MeshBasicMaterial({ color: '#ffcc55' }));
+      flame.rotation.z = Math.PI / 2;
+      flame.position.x = -0.34;
+      g.add(body, nose, flame);
+      g.traverse((o) => { o.castShadow = true; });
+      return g;
+    }
+    if (kind === 3) return new THREE.Mesh(this.grGeo ||= new THREE.SphereGeometry(0.22, 12, 10),
+      this.grMat ||= new THREE.MeshStandardMaterial({ color: '#3f6b2f', roughness: 0.5, emissive: '#59d65c', emissiveIntensity: 0.25 }));
+    if (kind === 4) return new THREE.Mesh(this.frGeo ||= new THREE.SphereGeometry(0.07, 6, 4),
+      this.frMat ||= new THREE.MeshBasicMaterial({ color: '#ffb347' }));
+    const m = new THREE.Mesh(this.bulletGeo, this.bulletMat);
+    m.castShadow = true;
+    return m;
+  }
+
+  // Rayo láser: cilindros finitos entre los puntos del recorrido, que se apagan solos
+  laser(pts, color) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
+    const core = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95 });
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 0.01) continue;
+      for (const [r, m] of [[0.09, mat], [0.035, core]]) {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), m);
+        c.rotation.z = Math.PI / 2;
+        c.rotation.y = -Math.atan2(y2 - y1, x2 - x1);
+        c.rotation.order = 'YZX';
+        c.position.set((x1 + x2) / 2, 0.55, (y1 + y2) / 2);
+        g.add(c);
+      }
+    }
+    g.userData = { life: 0.45, beam: [mat, core] };
+    this.scene.add(g);
+    this.particles.push(g);
+  }
+
+  blast(x, y, color) {
+    this.explode(x, y, color, 22);
   }
 
   recoil(x, y) {
@@ -228,13 +354,13 @@ export class GameScene {
     if (best) best.recoil = 1;
   }
 
-  explode(x, y, color) {
+  explode(x, y, color, count = 36) {
     const mats = [
       new THREE.MeshStandardMaterial({ color, roughness: 0.6, transparent: true }),
       new THREE.MeshStandardMaterial({ color: '#ffb347', emissive: '#ff7a00', emissiveIntensity: 1, transparent: true }),
       new THREE.MeshStandardMaterial({ color: '#333', transparent: true }),
     ];
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.debrisGeo, mats[i % 3]);
       m.position.set(x, 0.5, y);
       const ang = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 5;
@@ -257,6 +383,8 @@ export class GameScene {
       u.life -= dt;
       if (u.light) {
         p.intensity = Math.max(0, u.life / 0.35) * 30;
+      } else if (u.beam) {
+        for (const m of u.beam) m.opacity = Math.max(0, u.life / 0.45);
       } else {
         u.vy -= 14 * dt;
         p.position.x += u.vx * dt; p.position.y += u.vy * dt; p.position.z += u.vz * dt;
@@ -307,4 +435,25 @@ function makeLabel(text, color) {
   );
   mesh.renderOrder = 10;
   return mesh;
+}
+
+// Caja de poder: cubo con la letra del poder en cada cara
+function makeItem(type) {
+  const color = POWER_COLORS[type] || '#ffffff';
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1d2228'; ctx.fillRect(0, 0, 64, 64);
+  ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.strokeRect(4, 4, 56, 56);
+  ctx.fillStyle = color; ctx.font = 'bold 40px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(POWER_LETTERS[type] || '?', 32, 35);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 0.7, 0.7),
+    new THREE.MeshStandardMaterial({ map: tex, emissive: color, emissiveIntensity: 0.25, roughness: 0.5 }),
+  );
+  m.castShadow = true;
+  return m;
 }

@@ -1,13 +1,17 @@
 // Cliente: lobby, conexión al servidor, interpolación del estado y HUD.
 
-import { GameScene } from './scene.js';
+import { GameScene, POWER_COLORS } from './scene.js';
 import { setupInput, readInput } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 const scene = new GameScene($('view'), { renderer: window.__testRenderer });
 const { isTouch } = setupInput();
 
-const socket = io({ transports: ['websocket', 'polling'] });
+// Dirección del servidor de partidas. Vacío = el mismo que sirve la página
+// (jugar en local o con todo en el VPS). En GitHub Pages lo escribe config.js.
+const SERVER = ((window.TANQUES_CONFIG && window.TANQUES_CONFIG.servidor) || '').trim();
+const socket = SERVER ? io(SERVER, { transports: ['websocket', 'polling'] }) : io({ transports: ['websocket', 'polling'] });
+let powerNames = {};
 let myId = null;
 let roomCode = null;
 let room = null;
@@ -44,7 +48,7 @@ $('join').addEventListener('click', join);
 for (const id of ['name', 'room']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
 
 $('copy-link').addEventListener('click', async () => {
-  const link = `${location.origin}/?sala=${roomCode}`;
+  const link = `${location.origin}${location.pathname}?sala=${roomCode}`;
   try { await navigator.clipboard.writeText(link); flashBanner('Link copiado', 1200); }
   catch { prompt('Copiá este link y pasáselo a tus amigos:', link); }
 });
@@ -57,6 +61,7 @@ socket.on('maze', ({ maze }) => {
 
 socket.on('room', (info) => {
   room = info;
+  if (info.powers) powerNames = info.powers;
   scene.syncTanks(info.players);
   renderScores();
 });
@@ -73,6 +78,9 @@ socket.on('snap', (s) => {
 
 socket.on('evt', (e) => {
   if (e.type === 'shot') scene.recoil(e.x, e.y);
+  if (e.type === 'laser') scene.laser(e.pts, e.color);
+  if (e.type === 'blast') scene.blast(e.x, e.y, e.color);
+  if (e.type === 'pickup' && e.id === myId) flashBanner(`¡${e.label}!`, 1200);
   if (e.type === 'boom') {
     scene.explode(e.x, e.y, e.color);
     if (e.id === myId) flashBanner(e.self ? '¡Te mataste solo!' : 'Te destruyeron', 1500);
@@ -84,6 +92,9 @@ socket.on('evt', (e) => {
 });
 
 socket.on('disconnect', () => flashBanner('Se cortó la conexión… reintentando', 4000));
+socket.on('connect_error', () => {
+  if (!myId) $('lobby-error').textContent = 'No se puede conectar con el servidor de partidas';
+});
 socket.io.on('reconnect', () => {
   // El servidor nos perdió: volvemos a entrar a la misma sala
   if (roomCode) {
@@ -125,6 +136,25 @@ function renderScores() {
   }
 }
 
+// Poder que llevás vos, abajo al centro
+let lastPower = '';
+function renderPower(me) {
+  const el = $('power');
+  const key = me && me.alive && me.pw ? `${me.pw}:${me.ammo}` : '';
+  if (key === lastPower) return;
+  lastPower = key;
+  if (!key) { el.classList.add('hidden'); return; }
+  const name = powerNames[me.pw] || 'Poder';
+  const hint = me.pw === 4 && !me.ammo ? 'apretá disparo de nuevo para que estalle' : me.pw === 3 ? `${me.ammo} balas` : me.ammo > 1 ? `${me.ammo} usos` : '1 uso';
+  el.innerHTML = '';
+  const dot = document.createElement('span');
+  dot.className = 'dot'; dot.style.background = POWER_COLORS[me.pw];
+  const txt = document.createElement('span');
+  txt.textContent = `${name} · ${hint}`;
+  el.append(dot, txt);
+  el.classList.remove('hidden');
+}
+
 let bannerTimer = null;
 function flashBanner(text, ms) {
   const b = $('banner');
@@ -152,21 +182,23 @@ function sample() {
   if (target >= b.t) a = b;
   const t = a === b ? 0 : Math.min(1, Math.max(0, (target - a.t) / (b.t - a.t)));
   const prevK = new Map(a.k.map((k) => [k[0], k]));
-  const tanks = b.k.map(([id, x, y, ang, alive]) => {
+  const tanks = b.k.map(([id, x, y, ang, alive, pw, ammo]) => {
     const p = prevK.get(id);
-    if (!p || !p[4]) return { id, x, y, a: ang, alive };
-    return { id, x: p[1] + (x - p[1]) * t, y: p[2] + (y - p[2]) * t, a: lerpAngle(p[3], ang, t), alive: alive && p[4] };
+    if (!p || !p[4]) return { id, x, y, a: ang, alive, pw, ammo };
+    return { id, x: p[1] + (x - p[1]) * t, y: p[2] + (y - p[2]) * t, a: lerpAngle(p[3], ang, t), alive: alive && p[4], pw, ammo };
   });
   const prevB = new Map(a.b.map((x) => [x[0], x]));
   const bullets = b.b
     .filter(([id]) => prevB.has(id) || t > 0.5)
-    .map(([id, x, y]) => {
+    .map(([id, x, y, kind, dir]) => {
       const p = prevB.get(id);
-      if (!p) return { id, x, y };
+      if (!p) return { id, x, y, kind, dir };
       // Si rebotó entre dos estados la interpolación queda bien igual: la distancia es chica
-      return { id, x: p[1] + (x - p[1]) * t, y: p[2] + (y - p[2]) * t };
+      return { id, x: p[1] + (x - p[1]) * t, y: p[2] + (y - p[2]) * t, kind, dir: lerpAngle(p[4] || 0, dir || 0, t) };
     });
-  return { tanks, bullets };
+  const mines = (b.m || []).map(([id, x, y, owner, armed]) => ({ id, x, y, owner, armed }));
+  const items = (b.i || []).map(([id, x, y, type]) => ({ id, x, y, type }));
+  return { tanks, bullets, mines, items };
 }
 
 // ---- Bucle principal ------------------------------------------------------
@@ -191,7 +223,10 @@ function frame() {
   }
 
   const st = sample();
-  if (st) scene.updateState(st.tanks, st.bullets, dt);
+  if (st) {
+    scene.updateState(st.tanks, st.bullets, dt, st.mines, st.items, myId);
+    renderPower(st.tanks.find((x) => x.id === myId));
+  }
   else scene.updateParticles(dt);
   scene.render();
   requestAnimationFrame(frame);

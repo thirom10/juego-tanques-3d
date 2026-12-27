@@ -44,3 +44,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1f24; col
   background: rgba(230,72,61,.55); border: 2px solid rgba(255,255,255,.35); pointer-events: auto;
   display: flex; align-items: center; justify-content: center; font-weight: 800; letter-spacing: 1px; }
 #fire.on { background: rgba(230,72,61,.9); }
+
+#power { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px;
+  align-items: center; background: rgba(0,0,0,.55); padding: 8px 14px; border-radius: 10px; font-weight: 700; }
+#power .dot { width: 12px; height: 12px; border-radius: 50%; }
+@media (pointer: coarse) { #power { bottom: auto; top: 54px; } }
